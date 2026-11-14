@@ -6,10 +6,7 @@ import {
   TRANSLATE_FALLBACK_COLOR,
   type TTranslateBlock,
 } from "../translate/types";
-import {
-  calculateImageSize,
-  TRANSLATE_IMAGE_WIDTH,
-} from "../translate/image";
+import { calculateImageSize, TRANSLATE_IMAGE_WIDTH } from "../translate/image";
 
 const wrapText = (
   ctx: CanvasRenderingContext2D,
@@ -134,8 +131,7 @@ export const TranslateCanvas = ({
     const imageSource = resolveTranslateImageSource(image);
     const source = new Image();
     source.onload = () => {
-      const referenceWidth =
-        imageWidth > 0 ? imageWidth : source.naturalWidth;
+      const referenceWidth = imageWidth > 0 ? imageWidth : source.naturalWidth;
       const referenceHeight =
         imageHeight > 0 ? imageHeight : source.naturalHeight;
       const size = calculateImageSize({
@@ -184,7 +180,7 @@ export const TranslateCanvas = ({
 
   if (!renderedImage) {
     return (
-      <div className="flex min-h-40 items-center justify-center  bg-gray-50 text-sm text-gray-400">
+      <div className="flex min-h-40 items-center justify-center bg-gray-50 text-sm text-gray-400">
         正在生成翻译图片...
       </div>
     );
@@ -192,15 +188,13 @@ export const TranslateCanvas = ({
 
   return (
     <div>
-      {/* Canvas 已按固定 800px 宽绘制完成，最终以 Base64 图片展示。 */}
+      {/* Canvas 已按固定 400px 宽绘制完成，最终以 Base64 图片展示。 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={renderedImage}
         alt="拍照翻译结果"
         className="block h-auto w-full rounded-[2px] border border-gray-200 bg-white"
       />
-
-
     </div>
   );
 };

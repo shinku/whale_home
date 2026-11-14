@@ -11,7 +11,10 @@ import { GradientButton } from "@/components/GradientButton";
 import { PageSelector } from "@/components/PageSelector";
 import { SubjectOptionButton } from "@/components/SubjectOptionButton";
 import { cn } from "@/utils/cn";
-import { imageFileToTranslateDataUrl } from "../translate/image";
+import {
+  imageFileToTranslateImage,
+  type TTranslateImageResult,
+} from "../translate/image";
 import {
   normalizeTranslateDirection,
   type TTranslateApiResponse,
@@ -22,6 +25,7 @@ import {
   type TSubject,
   type TSubjectOption,
 } from "../subjects";
+import { subjectBusinessType } from "../businessType";
 import { isMiniProgram, jumnToMiniProgramSubjectDetail } from "@/utils/wx";
 
 type TStatus = "idle" | "loading" | "error";
@@ -38,6 +42,9 @@ export const SubjectRunner = ({ subject }: { subject: TSubject }) => {
   const [values, setValues] = useState(() => defaultOptions(subject));
   const [status, setStatus] = useState<TStatus>("idle");
   const [message, setMessage] = useState("");
+  const [imageInfo, setImageInfo] = useState<TTranslateImageResult | null>(
+    null,
+  );
   const isTranslate = subject.slug === "translate";
   const translateImage =
     typeof values["图片"] === "string" ? values["图片"].trim() : "";
@@ -125,6 +132,26 @@ export const SubjectRunner = ({ subject }: { subject: TSubject }) => {
       // 跳转前恢复按钮状态，避免返回生成页时按钮仍显示为禁用
       setStatus("idle");
       const showExport = isShowExport(subject.slug);
+      const typeResponse = await fetch(
+        `/api/ai/subjects/${encodeURIComponent(body.requestid)}/type`,
+        {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            ...(userId ? { "x-user-id": userId } : {}),
+          },
+          body: JSON.stringify({
+            type: subjectBusinessType(subject.slug, showExport),
+          }),
+        },
+      );
+      const typeBody = (await typeResponse.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!typeResponse.ok) {
+        throw new Error(typeBody?.error || "更新业务类型失败");
+      }
+
       if (isMiniProgram()) {
         jumnToMiniProgramSubjectDetail(
           subject.slug,
@@ -162,9 +189,12 @@ export const SubjectRunner = ({ subject }: { subject: TSubject }) => {
             disabled={status === "loading"}
             onChange={(next) => setValue(option.key, next)}
             onImageError={(error) => {
+              setImageInfo(null);
               setStatus("error");
               setMessage(error);
             }}
+            imageInfo={imageInfo}
+            onImageAnalyzed={setImageInfo}
           />
         ))}
 
@@ -204,12 +234,16 @@ const OptionField = ({
   disabled,
   onChange,
   onImageError,
+  imageInfo,
+  onImageAnalyzed,
 }: {
   option: TSubjectOption;
   value: string | string[] | undefined;
   disabled: boolean;
   onChange: (value: string | string[]) => void;
   onImageError: (message: string) => void;
+  imageInfo: TTranslateImageResult | null;
+  onImageAnalyzed: (result: TTranslateImageResult | null) => void;
 }) => {
   if (option.type === "image") {
     return (
@@ -222,8 +256,12 @@ const OptionField = ({
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            void imageFileToTranslateDataUrl(file)
-              .then(onChange)
+            onImageAnalyzed(null);
+            void imageFileToTranslateImage(file)
+              .then((result) => {
+                onChange(result.source);
+                onImageAnalyzed(result);
+              })
               .catch((error: unknown) =>
                 onImageError(
                   error instanceof Error ? error.message : "图片处理失败",
@@ -240,6 +278,31 @@ const OptionField = ({
               alt="已上传图片预览"
               className="mx-auto block h-auto max-h-[420px] w-full object-contain"
             />
+          </div>
+        ) : null}
+        {imageInfo ? (
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">
+            <span>
+              方向：
+              {imageInfo.orientation === "landscape"
+                ? "横屏"
+                : imageInfo.orientation === "portrait"
+                  ? "竖屏"
+                  : "方形"}
+            </span>
+            <span>
+              EXIF：
+              {imageInfo.exifOrientation ?? "未检测到"}
+            </span>
+            <span>
+              旋转：
+              {imageInfo.rotationDegrees === 0
+                ? "无"
+                : `${imageInfo.rotationDegrees}°`}
+            </span>
+            <span>
+              原始尺寸：{imageInfo.originalWidth} × {imageInfo.originalHeight}
+            </span>
           </div>
         ) : null}
       </label>

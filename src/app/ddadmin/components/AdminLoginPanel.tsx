@@ -1,12 +1,51 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
+
 import { useRouter } from "next/navigation";
+
+import { Button, Input } from "antd";
 
 import { useAdminLogin } from "./AdminLoginProvider";
 
 export const AdminLoginPanel = () => {
   const router = useRouter();
   const { isLogin, openid, loginCode, pollState } = useAdminLogin();
+  const [token, setToken] = useState("");
+  const [tokenError, setTokenError] = useState("");
+  const [submittingToken, setSubmittingToken] = useState(false);
+
+  const loginWithToken = async (event: FormEvent) => {
+    event.preventDefault();
+    const value = token.trim();
+    if (!value) {
+      setTokenError("请输入授权 Token");
+      return;
+    }
+
+    setSubmittingToken(true);
+    setTokenError("");
+    try {
+      const response = await fetch("/api/admin/login/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: value }),
+        cache: "no-store",
+      });
+      const body = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        throw new Error(body?.error || "Token 登录失败");
+      }
+      setToken("");
+      router.refresh();
+    } catch (error) {
+      setTokenError(error instanceof Error ? error.message : "Token 登录失败");
+    } finally {
+      setSubmittingToken(false);
+    }
+  };
 
   if (isLogin) {
     return (
@@ -63,6 +102,32 @@ export const AdminLoginPanel = () => {
             刷新二维码
           </button>
         ) : null}
+
+        <div className="mt-6 border-t border-gray-100 pt-5 text-left">
+          <p className="mb-2 text-xs font-medium text-gray-600">
+            已有授权 Token
+          </p>
+          <form className="flex flex-col gap-2" onSubmit={loginWithToken}>
+            <Input.Password
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="请输入后台授权 Token"
+              autoComplete="off"
+              disabled={submittingToken}
+            />
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={submittingToken}
+              className="!text-black"
+            >
+              使用 Token 登录
+            </Button>
+          </form>
+          {tokenError ? (
+            <p className="mt-2 text-xs text-red-500">{tokenError}</p>
+          ) : null}
+        </div>
       </section>
     </main>
   );

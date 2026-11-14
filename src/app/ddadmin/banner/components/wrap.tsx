@@ -4,6 +4,7 @@ import { EditOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import {
   Button,
   Card,
+  Checkbox,
   Col,
   Descriptions,
   Empty,
@@ -23,6 +24,13 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useAdminUser } from "../../components/AdminUserProvider";
 import { doRequest } from "../../utils/request";
+import {
+  BANNER_TYPE_OPTIONS,
+  bannerTypeLabel,
+  parseBannerTypes,
+  serializeBannerTypes,
+  type TBannerType,
+} from "../types";
 
 interface Banner {
   id: string;
@@ -32,7 +40,7 @@ interface Banner {
   lane: string;
   content: string;
   name: string;
-  type: "normal" | "icon";
+  type: string;
 }
 
 interface BannerFormData {
@@ -42,7 +50,7 @@ interface BannerFormData {
   lane: string;
   content: string;
   name: string;
-  type: "normal" | "icon";
+  type: TBannerType[];
 }
 
 const createEmptyFormData = (): BannerFormData => ({
@@ -52,13 +60,8 @@ const createEmptyFormData = (): BannerFormData => ({
   lane: "whale",
   content: "http://",
   name: "",
-  type: "normal",
+  type: ["normal"],
 });
-
-const typeOptions = [
-  { label: "大banner", value: "normal" },
-  { label: "icon点位", value: "icon" },
-];
 
 const actionOptions = [
   { label: "链接", value: "link" },
@@ -69,11 +72,6 @@ const statusOptions = [
   { label: "生效", value: "active" },
   { label: "失效", value: "deactive" },
 ];
-
-const typeLabelMap: Record<string, string> = {
-  normal: "大banner",
-  icon: "icon点位",
-};
 
 export default function BannerPage() {
   const { openid } = useAdminUser();
@@ -116,6 +114,10 @@ export default function BannerPage() {
       messageApi.warning("请填写banner内容");
       return;
     }
+    if (formData.type.length === 0) {
+      messageApi.warning("请至少选择一个类型");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -138,6 +140,7 @@ export default function BannerPage() {
 
       const payload = {
         ...formData,
+        type: serializeBannerTypes(formData.type),
         banner_image: bannerImageUrl,
         action: `${formData.action || "link"}::${formData.content}`,
       };
@@ -177,7 +180,7 @@ export default function BannerPage() {
       lane: banner.lane,
       content: content,
       name: banner.name,
-      type: banner.type || "normal",
+      type: parseBannerTypes(banner.type),
     });
     setShowForm(true);
   };
@@ -203,7 +206,7 @@ export default function BannerPage() {
           Banner管理
         </Typography.Title>
         <Button
-          className="!text-black font-[400]"
+          className="font-[400] !text-black"
           type="primary"
           icon={<PlusOutlined />}
           onClick={openCreateForm}
@@ -261,14 +264,14 @@ export default function BannerPage() {
             />
           </Form.Item>
 
-          <Form.Item label="类型">
-            <Select
+          <Form.Item label="类型（可多选）">
+            <Checkbox.Group
+              options={[...BANNER_TYPE_OPTIONS]}
               value={formData.type}
-              options={typeOptions}
-              onChange={(value) =>
+              onChange={(values) =>
                 setFormData((prev) => ({
                   ...prev,
-                  type: value as BannerFormData["type"],
+                  type: values.map(String) as TBannerType[],
                 }))
               }
             />
@@ -362,7 +365,7 @@ export default function BannerPage() {
                         {banner.name}
                       </Descriptions.Item>
                       <Descriptions.Item label="类型">
-                        {typeLabelMap[banner.type] || banner.type}
+                        {bannerTypeLabel(banner.type)}
                       </Descriptions.Item>
                       <Descriptions.Item label="Action">
                         {banner.action.split("::")[0]}

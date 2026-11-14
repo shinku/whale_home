@@ -114,7 +114,7 @@ export default async function TranslateDetailPage({
             未识别到可以翻译的文字，请更换图片后重试。
           </p>
         ) : null}
-
+      <div className="h-[50px]"></div>
     </main>
   );
 }

@@ -6,7 +6,7 @@
 
 ```text
 选择图片
-  → 用 Canvas 固定重画为 800px 宽，高度等比例自适应
+  → 用 Canvas 固定重画为 400px 宽，高度等比例自适应
   → POST /api/ai/subject/translate
   → 返回 UUID id
   → 浏览器跳 /subjects/translate/detail?id=<id>
@@ -42,12 +42,12 @@ x-user-id: <openid>
 }
 ```
 
-| 字段 | 要求 |
-| --- | --- |
-| `source` | 必填，单张图片 Data URL 或裸 Base64，解码后最大 10MB |
-| `direction` | 翻译方向：`en_to_zh`（英译中）或 `zh_to_en`（中译英），默认 `en_to_zh` |
-| `imageBase64` | 兼容旧字段 |
-| `image` | 兼容旧字段 |
+| 字段          | 要求                                                                   |
+| ------------- | ---------------------------------------------------------------------- |
+| `source`      | 必填，单张图片 Data URL 或裸 Base64，解码后最大 10MB                   |
+| `direction`   | 翻译方向：`en_to_zh`（英译中）或 `zh_to_en`（中译英），默认 `en_to_zh` |
+| `imageBase64` | 兼容旧字段                                                             |
+| `image`       | 兼容旧字段                                                             |
 
 不支持：
 
@@ -62,10 +62,10 @@ x-user-id: <openid>
 
 页面使用 Ant Design `Select` 选择翻译方向：
 
-| 展示文案 | 提交值 |
-| --- | --- |
-| 英译中 | `en_to_zh` |
-| 中译英 | `zh_to_en` |
+| 展示文案 | 提交值     |
+| -------- | ---------- |
+| 英译中   | `en_to_zh` |
+| 中译英   | `zh_to_en` |
 
 默认选中“英译中”。
 
@@ -98,14 +98,14 @@ x-user-id: <openid>
 }
 ```
 
-| 字段 | 说明 |
-| --- | --- |
-| `data.source` | 800px 宽图片的 Base64，或未带域名的 OSS 对象路径 |
-| `data.result` | 翻译文字块 |
-| `data.direction` | 翻译方向 |
-| `data.imageWidth` | 后端解析文字时使用的图片宽度 |
-| `data.imageHeight` | 后端解析文字时使用的图片高度 |
-| `id` | UUID，用于结果页查询 |
+| 字段               | 说明                                             |
+| ------------------ | ------------------------------------------------ |
+| `data.source`      | 400px 宽图片的 Base64，或未带域名的 OSS 对象路径 |
+| `data.result`      | 翻译文字块                                       |
+| `data.direction`   | 翻译方向                                         |
+| `data.imageWidth`  | 后端解析文字时使用的图片宽度                     |
+| `data.imageHeight` | 后端解析文字时使用的图片高度                     |
+| `id`               | UUID，用于结果页查询                             |
 
 服务端会把 `{ source, result }` 写入 `ai_subject_store`，有效期 24 小时。
 
@@ -149,20 +149,20 @@ x-user-id: <openid>
 
 错误：
 
-| 状态 | 场景 |
-| --- | --- |
-| `404` | 结果不存在 |
+| 状态  | 场景             |
+| ----- | ---------------- |
+| `404` | 结果不存在       |
 | `410` | 结果超过 24 小时 |
 
 ## 5. 图片上传前处理
 
-上传前不能直接把原始大图发给接口，而是先用 Canvas 固定重画为 800px 宽：
+上传前不能直接把原始大图发给接口，而是先用 Canvas 固定重画为 400px 宽：
 
 ```ts
 const size = calculateImageSize({
   naturalWidth: image.naturalWidth,
   naturalHeight: image.naturalHeight,
-  targetWidth: 800,
+  targetWidth: 400,
 });
 
 canvas.width = size.width;
@@ -180,10 +180,15 @@ src/app/subjects/translate/image.ts
 
 规则：
 
-- Canvas 宽度固定为 `800px`，小图也统一缩放到该宽度。
+- Canvas 宽度固定为 `400px`，小图也统一缩放到该宽度。
 - 高度按原图比例自动计算。
 - PNG 保持 PNG；其他图片输出 JPEG，质量 `0.9`。
-- 后端返回的 `rect` 坐标基于这张 800px 宽的图片。
+- 后端返回的 `rect` 坐标基于这张 400px 宽的图片。
+- 上传时解析 JPEG EXIF Orientation（1~8）。
+- 使用原始方向的 bitmap，并通过 Canvas 应用 EXIF 变换。
+- Orientation 6 / 8 分别旋转 `90° / -90°`，Orientation 3 旋转 `180°`，5 / 7 做转置翻转。
+- 完成方向修正后，再按 400px 宽计算目标尺寸并压缩。
+- 图片预览下方展示横屏/竖屏/方形、EXIF Orientation 和原始尺寸。
 
 没有图片时，“生成内容”按钮必须保持禁用。
 
@@ -200,12 +205,7 @@ router.push(`/subjects/translate/detail?${params.toString()}`);
 小程序 WebView：
 
 ```ts
-jumnToMiniProgramSubjectDetail(
-  "translate",
-  body.id,
-  userId,
-  showExport,
-);
+jumnToMiniProgramSubjectDetail("translate", body.id, userId, showExport);
 ```
 
 这里的 `body.id` 会作为小程序结果页的 `requestid` 参数继续向下传递，
@@ -237,7 +237,7 @@ src/app/subjects/translate/service.ts
 访问，而是改为：
 
 ```ts
-`/api/imgget?url=${encodeURIComponent(source)}`
+`/api/imgget?url=${encodeURIComponent(source)}`;
 ```
 
 Data URL 和裸 Base64 仍直接使用，不经过图片代理。
@@ -245,14 +245,11 @@ Data URL 和裸 Base64 仍直接使用，不经过图片代理。
 `TranslateCanvas` 使用 `imageWidth / imageHeight` 作为解析坐标系：
 
 ```ts
-const height = Math.round((imageHeight * 800) / imageWidth);
-canvas.width = 800;
+const height = Math.round((imageHeight * 400) / imageWidth);
+canvas.width = 400;
 canvas.height = height;
 
-const scale = Math.min(
-  canvas.width / imageWidth,
-  canvas.height / imageHeight,
-);
+const scale = Math.min(canvas.width / imageWidth, canvas.height / imageHeight);
 const offsetX = (canvas.width - imageWidth * scale) / 2;
 const offsetY = (canvas.height - imageHeight * scale) / 2;
 
@@ -292,7 +289,7 @@ ctx.fillText(message, x + padding, y + padding);
 - `fontSize` 缺失或非法时按矩形高度回退字号。
 - 自动换行，超出矩形的文字被裁剪。
 - 绘制完成后将 Canvas 转为 Base64，并通过页面 `<img>` 展示。
-- 绘制前后 Canvas 宽度始终为 800px。
+- 绘制前后 Canvas 宽度始终为 400px。
 - `rect` 和 `fontSize` 使用相同的 `scale` 与 `offset`，保证文字相对位置不变。
 
 ## 7.1 图片代理与缓存
@@ -347,23 +344,21 @@ if (
   !body.id ||
   !Array.isArray(body.data?.result)
 ) {
-  throw new Error(
-    body.error || body.message || "图片翻译失败，请稍后重试",
-  );
+  throw new Error(body.error || body.message || "图片翻译失败，请稍后重试");
 }
 ```
 
 常见错误：
 
-| 场景 | 状态 | 前端处理 |
-| --- | --- | --- |
-| 没有图片 | - | 按钮禁用 |
-| 非 Base64 / 公网 URL | 400 | 展示接口错误 |
-| 超过 10MB | 413 | 提示压缩图片 |
-| 非会员 | 401 / 403 | 展示会员提示 |
-| Qwen 失败 | 500 / 502 | 提示稍后重试 |
-| 结果不存在 | 404 | 结果页显示不存在 |
-| 结果过期 | 410 | 结果页提示重新上传 |
+| 场景                 | 状态      | 前端处理           |
+| -------------------- | --------- | ------------------ |
+| 没有图片             | -         | 按钮禁用           |
+| 非 Base64 / 公网 URL | 400       | 展示接口错误       |
+| 超过 10MB            | 413       | 提示压缩图片       |
+| 非会员               | 401 / 403 | 展示会员提示       |
+| Qwen 失败            | 500 / 502 | 提示稍后重试       |
+| 结果不存在           | 404       | 结果页显示不存在   |
+| 结果过期             | 410       | 结果页提示重新上传 |
 
 ## 9. 联调检查
 
