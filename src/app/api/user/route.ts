@@ -1,29 +1,41 @@
 import { getApiHost } from "@/utils";
 
-// 根据/api/user获取用户信息
-export const POST = async (request: Request) => { 
-  const userId = request.headers.get("x-user-id");
-  if(!userId){
-    return new Response(JSON.stringify({ error: 'Missing x-user-id header' }), { status: 400 });
+const getCurrentUser = async (request: Request) => {
+  const userId = request.headers.get("x-user-id")?.trim();
+  if (!userId) {
+    return Response.json(
+      { status: 400, message: "Missing x-user-id header" },
+      { status: 400 },
+    );
   }
-  const url = getApiHost()+"api/user";
-  console.log({url} )
-  try{
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'x-user-id': userId
-      }
+
+  try {
+    const response = await fetch(`${getApiHost()}api/user`, {
+      method: "GET",
+      headers: { "x-user-id": userId },
+      cache: "no-store",
     });
-    if (!res.ok) {
-      const data = await res.json();
-      return new Response(JSON.stringify({ error: 'Failed to fetch user info', data }), { status: res.status });
-    } else {
-      const data = await res.json();
-      return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || body?.status !== 200) {
+      const status = response.ok ? 500 : response.status;
+      return Response.json(
+        {
+          status,
+          message: body?.message || "获取用户信息失败",
+        },
+        { status },
+      );
     }
-  } catch(e){
-    console.error('Error fetching user info:', e);
-    return new Response(JSON.stringify({ error: 'Internal Server Error' }), { status: 500 });
-  } 
-}
+    return Response.json(body);
+  } catch (error) {
+    console.error("Error fetching user info:", error);
+    return Response.json(
+      { status: 500, message: "Internal Server Error" },
+      { status: 500 },
+    );
+  }
+};
+
+export const GET = getCurrentUser;
+/** 兼容旧调用。 */
+export const POST = getCurrentUser;

@@ -4,7 +4,12 @@ import { usePathname } from "next/navigation";
 
 import { Icp } from "@/components/Icp";
 
-const ICP_HIDDEN_PREFIXES = ["/subjects", "/agent", "/act"] as const;
+const ICP_HIDDEN_PREFIXES = [
+  "/subjects",
+  "/agent",
+  "/act",
+  "/ddadmin",
+] as const;
 
 export const shouldShowIcp = (pathname: string | null) => {
   if (!pathname) return true;

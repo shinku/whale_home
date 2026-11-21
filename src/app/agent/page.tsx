@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import "highlight.js/styles/github-dark.css";
 import "katex/dist/katex.min.css";
 
+import { UserProvider } from "@/components/UserProvider";
+
 import { LearningAgentPage } from "./components/LearningAgentPage";
 
 export const metadata: Metadata = {
@@ -28,5 +30,9 @@ export default async function AgentPage({ searchParams }: PageProps) {
     firstValue(params.userId) ||
     "";
 
-  return <LearningAgentPage openid={openid} />;
+  return (
+    <UserProvider openid={openid}>
+      <LearningAgentPage />
+    </UserProvider>
+  );
 }

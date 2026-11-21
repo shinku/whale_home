@@ -1,36 +1,39 @@
 "use client";
 
-import { EditOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  EditOutlined,
+  HolderOutlined,
+  PlusOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
 import {
   Button,
-  Card,
   Checkbox,
-  Col,
-  Descriptions,
   Empty,
   Form,
   Image,
   Input,
   Modal,
-  Row,
   Select,
   Space,
   Spin,
   Tag,
+  Table,
   Typography,
   Upload,
   message,
+  type TableColumnsType,
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useAdminUser } from "../../components/AdminUserProvider";
 import { doRequest } from "../../utils/request";
 import {
   BANNER_TYPE_OPTIONS,
-  bannerTypeLabel,
   parseBannerTypes,
   serializeBannerTypes,
   type TBannerType,
 } from "../types";
+import { BANNER_SORT_TYPE, moveBanner, sortBannersByType } from "../sort";
 
 interface Banner {
   id: string;
@@ -39,8 +42,12 @@ interface Banner {
   status: string;
   lane: string;
   content: string;
+  desc: string;
   name: string;
   type: string;
+  iconIndex?: number;
+  innerPageIndex?: number;
+  bannerIndex?: number;
 }
 
 interface BannerFormData {
@@ -49,6 +56,7 @@ interface BannerFormData {
   status: string;
   lane: string;
   content: string;
+  desc: string;
   name: string;
   type: TBannerType[];
 }
@@ -59,6 +67,7 @@ const createEmptyFormData = (): BannerFormData => ({
   status: "active",
   lane: "whale",
   content: "http://",
+  desc: "",
   name: "",
   type: ["normal"],
 });
@@ -73,9 +82,32 @@ const statusOptions = [
   { label: "失效", value: "deactive" },
 ];
 
+const typeTagColors: Record<TBannerType, string> = {
+  normal: "blue",
+  icon: "purple",
+  innerpage: "green",
+};
+
+const BannerTypeTags = ({ value }: { value: string }) => (
+  <div className="flex flex-wrap gap-1">
+    {parseBannerTypes(value).map((type) => (
+      <Tag key={type} color={typeTagColors[type]}>
+        {BANNER_TYPE_OPTIONS.find((option) => option.value === type)?.label ||
+          type}
+      </Tag>
+    ))}
+  </div>
+);
+
 export default function BannerPage() {
   const { openid } = useAdminUser();
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"active" | "deactive">(
+    "active",
+  );
+  const [typeFilter, setTypeFilter] = useState<TBannerType | "">("");
+  const [sorting, setSorting] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -87,19 +119,62 @@ export default function BannerPage() {
   const fetchBanners = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await doRequest("/api/admin/banner?lane=whale", {}, openid);
+      const query = new URLSearchParams({
+        lane: "whale",
+        status: statusFilter,
+      });
+      if (typeFilter) query.set("type", typeFilter);
+      const res = await doRequest(
+        `/api/admin/banner?${query.toString()}`,
+        {},
+        openid,
+      );
       const data = res.data.list;
-      setBanners(data);
+      setBanners(sortBannersByType(data, typeFilter));
     } catch (error) {
       console.error("获取banner列表失败", error);
     } finally {
       setLoading(false);
     }
-  }, [openid]);
+  }, [openid, statusFilter, typeFilter]);
 
   useEffect(() => {
     void fetchBanners();
   }, [fetchBanners]);
+
+  const persistBannerSort = async (nextBanners: Banner[]) => {
+    if (!typeFilter || sorting) return;
+
+    const previousBanners = banners;
+    setBanners(nextBanners);
+    setSorting(true);
+    try {
+      const sort = nextBanners.map((banner, index) => ({
+        id: Number(banner.id),
+        index,
+      }));
+      const response = await doRequest(
+        "/api/admin/banner/sort",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: BANNER_SORT_TYPE[typeFilter],
+            sort,
+          }),
+        },
+        openid,
+      );
+      if (response.status !== 200) {
+        throw new Error(response.message || "更新排序失败");
+      }
+    } catch (error) {
+      setBanners(previousBanners);
+      messageApi.error(error instanceof Error ? error.message : "更新排序失败");
+    } finally {
+      setSorting(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (!formData.banner_image) {
@@ -179,6 +254,7 @@ export default function BannerPage() {
       status: banner.status,
       lane: banner.lane,
       content: content,
+      desc: banner.desc || "",
       name: banner.name,
       type: parseBannerTypes(banner.type),
     });
@@ -192,28 +268,144 @@ export default function BannerPage() {
     setShowForm(true);
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInputChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  const bannerColumns: TableColumnsType<Banner> = [
+    ...(typeFilter
+      ? [
+          {
+            key: "sort",
+            width: 36,
+            render: () => (
+              <HolderOutlined className="cursor-grab text-gray-400" />
+            ),
+          },
+        ]
+      : []),
+    {
+      title: "图片",
+      dataIndex: "banner_image",
+      key: "banner_image",
+      width: 120,
+      render: (src: string, banner) => (
+        <Image
+          src={src}
+          alt={banner.name || "Banner Image"}
+          width={96}
+          height={54}
+          draggable={false}
+          className="cursor-zoom-in rounded-md object-cover"
+          preview={{ mask: "点击预览" }}
+        />
+      ),
+    },
+    {
+      title: "名称",
+      dataIndex: "name",
+      key: "name",
+      width: 150,
+    },
+    {
+      title: "描述",
+      dataIndex: "desc",
+      key: "desc",
+      ellipsis: true,
+      render: (desc?: string) => desc || "-",
+    },
+    {
+      title: "类型",
+      dataIndex: "type",
+      key: "type",
+      width: 160,
+      render: (type: string) => <BannerTypeTags value={type} />,
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      key: "status",
+      width: 90,
+      render: (status: string) => (
+        <Tag color={status === "active" ? "green" : "red"}>{status}</Tag>
+      ),
+    },
+    {
+      title: "内容",
+      dataIndex: "action",
+      key: "action",
+      width: 260,
+      ellipsis: true,
+      render: (action: string) => action.split("::")[1] || "-",
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 90,
+      fixed: "right",
+      render: (_, banner) => (
+        <Button
+          type="link"
+          size="small"
+          icon={<EditOutlined />}
+          onClick={() => handleEdit(banner)}
+        >
+          编辑
+        </Button>
+      ),
+    },
+  ];
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {contextHolder}
 
-      <div className="mb-4 flex shrink-0 items-center justify-between">
+      <div className="sticky top-0 z-20 mb-4 flex shrink-0 items-center justify-between bg-white pb-2">
         <Typography.Title level={3} style={{ margin: 0 }}>
           Banner管理
         </Typography.Title>
-        <Button
-          className="font-[400] !text-black"
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={openCreateForm}
-          size="small"
-        >
-          新增Banner
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select
+            size="small"
+            value={statusFilter}
+            options={statusOptions}
+            className="w-24"
+            aria-label="筛选Banner状态"
+            onChange={(value) =>
+              setStatusFilter(value as "active" | "deactive")
+            }
+          />
+          <Select
+            size="small"
+            allowClear
+            value={typeFilter || undefined}
+            options={[...BANNER_TYPE_OPTIONS]}
+            placeholder="搜索类型"
+            className="w-28"
+            aria-label="按类型搜索Banner"
+            onClear={() => setTypeFilter("")}
+            onChange={(value) =>
+              setTypeFilter((value || "") as TBannerType | "")
+            }
+          />
+          {typeFilter && banners.length > 0 ? (
+            <span className="text-xs whitespace-nowrap text-gray-400">
+              支持拖拽排序
+            </span>
+          ) : null}
+          <Button
+            className="font-[400] !text-black"
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={openCreateForm}
+            size="small"
+          >
+            新增Banner
+          </Button>
+        </div>
       </div>
 
       <Modal
@@ -261,6 +453,16 @@ export default function BannerPage() {
               value={formData.name}
               onChange={handleInputChange}
               placeholder="请输入运营名称"
+            />
+          </Form.Item>
+
+          <Form.Item label="描述">
+            <Input.TextArea
+              name="desc"
+              value={formData.desc}
+              onChange={handleInputChange}
+              placeholder="请输入Banner描述"
+              autoSize={{ minRows: 2, maxRows: 4 }}
             />
           </Form.Item>
 
@@ -317,74 +519,57 @@ export default function BannerPage() {
         </Form>
       </Modal>
 
-      <Typography.Title level={5} className="shrink-0">
-        Banner列表
-      </Typography.Title>
-
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        <Spin spinning={loading}>
+      <div className="mt-4 max-h-[85%] min-h-0 flex-1 overflow-y-auto p-1">
+        <Spin spinning={loading || sorting}>
           {banners.length === 0 && !loading ? (
             <Empty description="暂无Banner数据" />
           ) : (
-            <Row gutter={[8, 8]}>
-              {banners.map((banner) => (
-                <Col key={banner.id} xs={24} sm={12} xl={8}>
-                  <Card
-                    hoverable
-                    cover={
-                      <div className="flex justify-center bg-gray-50 px-4 py-2">
-                        <Image
-                          src={banner.banner_image}
-                          alt={banner.name || "Banner Image"}
-                          style={{
-                            width: "50%",
-                            height: 80,
-                            objectFit: "cover",
-                          }}
-                        />
-                      </div>
-                    }
-                    actions={[
-                      <Button
-                        key="edit"
-                        type="link"
-                        icon={<EditOutlined />}
-                        onClick={() => handleEdit(banner)}
-                      >
-                        编辑
-                      </Button>,
-                    ]}
-                  >
-                    <Descriptions
-                      size="small"
-                      column={1}
-                      colon={false}
-                      styles={{ label: { width: 56 } }}
-                    >
-                      <Descriptions.Item label="名称">
-                        {banner.name}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="类型">
-                        {bannerTypeLabel(banner.type)}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="Action">
-                        {banner.action.split("::")[0]}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="内容">
-                        {banner.action.split("::")[1]}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="状态">
-                        <Tag
-                          color={banner.status === "active" ? "green" : "red"}
-                        >
-                          {banner.status}
-                        </Tag>
-                      </Descriptions.Item>
-                    </Descriptions>
-                  </Card>
-                </Col>
-              ))}
-            </Row>
+            <Table<Banner>
+              rowKey="id"
+              size="small"
+              columns={bannerColumns}
+              dataSource={banners}
+              pagination={false}
+              scroll={{ x: "max-content" }}
+              locale={{ emptyText: "暂无Banner数据" }}
+              onRow={(banner) => ({
+                draggable: Boolean(typeFilter) && !sorting,
+                className: typeFilter ? "cursor-grab" : undefined,
+                onDragStart: (event) => {
+                  if (!typeFilter || sorting) return;
+                  const id = String(banner.id);
+                  setDraggingId(id);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", id);
+                },
+                onDragOver: (event) => {
+                  if (!typeFilter || sorting || !draggingId) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                },
+                onDrop: (event) => {
+                  if (!typeFilter || sorting) return;
+                  event.preventDefault();
+                  const dragId =
+                    draggingId || event.dataTransfer.getData("text/plain");
+                  if (!dragId || dragId === String(banner.id)) {
+                    setDraggingId(null);
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const after = event.clientY > rect.top + rect.height / 2;
+                  const next = moveBanner(
+                    banners,
+                    dragId,
+                    String(banner.id),
+                    after,
+                  );
+                  setDraggingId(null);
+                  void persistBannerSort(next);
+                },
+                onDragEnd: () => setDraggingId(null),
+              })}
+            />
           )}
         </Spin>
       </div>

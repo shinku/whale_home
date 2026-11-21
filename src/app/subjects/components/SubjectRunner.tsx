@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -10,6 +10,7 @@ import { DifficultySelector } from "@/components/DifficultySelector";
 import { GradientButton } from "@/components/GradientButton";
 import { PageSelector } from "@/components/PageSelector";
 import { SubjectOptionButton } from "@/components/SubjectOptionButton";
+import { useUser } from "@/components/UserProvider";
 import { cn } from "@/utils/cn";
 import {
   imageFileToTranslateImage,
@@ -39,6 +40,7 @@ type TStatus = "idle" | "loading" | "error";
  */
 export const SubjectRunner = ({ subject }: { subject: TSubject }) => {
   const router = useRouter();
+  const { openid: userId } = useUser();
   const [values, setValues] = useState(() => defaultOptions(subject));
   const [status, setStatus] = useState<TStatus>("idle");
   const [message, setMessage] = useState("");
@@ -49,13 +51,6 @@ export const SubjectRunner = ({ subject }: { subject: TSubject }) => {
   const translateImage =
     typeof values["图片"] === "string" ? values["图片"].trim() : "";
   const isGenerateDisabled = isTranslate && !translateImage;
-
-  /** 小程序 webview 里才会带 userId / openid 参数（生成接口用它当 x-user-id） */
-  const userId = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    const params = new URLSearchParams(window.location.search);
-    return params.get("userId") || params.get("openid") || "";
-  }, []);
 
   const setValue = (key: string, value: string | string[]) =>
     setValues((prev) => ({ ...prev, [key]: value }));

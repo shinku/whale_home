@@ -6,31 +6,23 @@ import {
   AddOutline,
   CloseOutline,
   DeleteOutline,
-  FileOutline,
   PictureOutline,
-  SendOutline,
-  MoreOutline,
-  UserOutline,
 } from "antd-mobile-icons";
 import {
   Alert,
   Button,
-  Card,
   Drawer,
   Empty,
   Image,
-  Space,
-  Spin,
   Tooltip,
-  Typography,
   Upload,
   message as antdMessage,
 } from "antd";
-import { Bubble, Conversations, Prompts, Sender, Welcome } from "@ant-design/x";
+import { Bubble, Conversations, Sender } from "@ant-design/x";
 
-import { elementToExportHtml } from "@/app/subjects/components/paperToHtml";
 import { GradientButton } from "@/components/GradientButton";
-import { useGlobalModal } from "@/components/GlobalModalProvider";
+import { DEFAULT_USER_AVATAR, useUser } from "@/components/UserProvider";
+import { cn } from "@/utils/cn";
 
 import {
   MAX_AGENT_HISTORY_LENGTH,
@@ -39,8 +31,9 @@ import {
 } from "../sse";
 import { imageFileToBase64 } from "../imageBase64";
 import type { TAgentConversation, TAgentEvent, TAgentMessage } from "../types";
-import { AgentMarkdown } from "./AgentMarkdown";
-import { findRecentQuestion, prependQuestionHtml } from "./agentExportHtml";
+import { AgentHeader } from "./AgentHeader";
+import { AssistantMessage } from "./AssistantMessage";
+import { findRecentQuestion } from "./agentExportHtml";
 
 const STORAGE_KEY = "whale-learning-agent-conversations-v1";
 const INITIAL_CONVERSATION_ID = "conversation-initial";
@@ -93,151 +86,44 @@ const historyFrom = (messages: TAgentMessage[]) =>
       content: message.content.slice(0, MAX_AGENT_MESSAGE_LENGTH),
     }));
 
-function AssistantMessage({
-  message,
-  question,
-  userId,
-}: {
-  message: TAgentMessage;
-  question: string;
-  userId: string;
-}) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [exporting, setExporting] = useState(false);
-  const { showModal } = useGlobalModal();
-  const canUseActions =
-    Boolean(message.content) && message.status !== "streaming";
+const AgentHero = () => (
+  <section className="relative w-full overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 px-4 py-4 text-white!">
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -right-7 -bottom-9 h-20 w-28 rounded-[50%] bg-white/10"
+    />
+    <h2 className="relative mt-1.5 text-lg font-[18px] font-bold">
+      你好，我是鲸鱼AI
+    </h2>
+    <p className="relative mt-1 text-[14px]">
+      学习问题随时问我 · 拍题讲解 / 错题解析 / 学习规划
+    </p>
+  </section>
+);
 
-  const exportPdf = async () => {
-    const content = contentRef.current;
-    if (!content || exporting) return;
-    if (!userId) {
-      antdMessage.warning("缺少用户身份，暂时无法导出 PDF");
-      return;
-    }
+const UserBubbleAvatar = ({ src, alt }: { src: string; alt: string }) => {
+  const [failed, setFailed] = useState(false);
 
-    setExporting(true);
-    try {
-      const html = prependQuestionHtml(question, elementToExportHtml(content));
-      const response = await fetch("/api/convert", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-user-id": userId,
-        },
-        body: JSON.stringify({
-          convertType: "html2pdf",
-          html,
-          printBackground: true,
-        }),
-      });
-      const body = (await response.json().catch(() => null)) as {
-        data?: string;
-        error?: string;
-      } | null;
-
-      if (!response.ok || !body?.data) {
-        throw new Error(body?.error || "PDF 生成失败，请稍后重试");
-      }
-
-      showModal(
-        {
-          title: "PDF 导出成功",
-          content: "文件已保存到你的账号，请在小程序「我的文件」中查看和下载。",
-        },
-        "success",
-      );
-    } catch (error) {
-      antdMessage.error(
-        error instanceof Error ? error.message : "PDF 生成失败，请稍后重试",
-      );
-    } finally {
-      setExporting(false);
-    }
-  };
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   return (
-    <Card
-      size="small"
-      className="w-full border-gray-200 shadow-none"
-      classNames={{ body: "!p-3" }}
-      title={
-        message.durationMs ? (
-          <span className="text-[12px] font-normal text-gray-400">
-            用时 {(message.durationMs / 1000).toFixed(1)} 秒
-          </span>
-        ) : undefined
-      }
-      actions={
-        canUseActions
-          ? [
-              <Button
-                key="export"
-                type="text"
-                size="small"
-                icon={<FileOutline />}
-                className="!text-[14px] font-[600]! !text-orange-600"
-                loading={exporting}
-                disabled={!userId}
-                title={userId ? "导出为 PDF" : "缺少用户身份，无法导出"}
-                onClick={() => void exportPdf()}
-              >
-                导出 PDF
-              </Button>,
-            ]
-          : undefined
-      }
-    >
-      {/** 不展示执行过程！ */}
-
-      <div ref={contentRef}>
-        {message.content ? (
-          <AgentMarkdown content={message.content} />
-        ) : message.status === "streaming" ? (
-          <Space className="py-2 text-gray-500">
-            <Spin size="small" />
-            <span>鲸鱼智能助手正在分析并组织回答...</span>
-          </Space>
-        ) : null}
-
-        {message.error ? (
-          <Alert
-            className="mt-3"
-            type="error"
-            showIcon
-            message="本次回答没有正常完成"
-            description={message.error}
-          />
-        ) : null}
-      </div>
-    </Card>
+    <span className="block h-[30px] w-[30px] overflow-hidden rounded-[10px] bg-slate-200">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={failed ? DEFAULT_USER_AVATAR : src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="block h-full w-full object-cover"
+        onError={() => setFailed(true)}
+      />
+    </span>
   );
-}
+};
 
-const suggestions = [
-  {
-    key: "plan",
-    label: "制定一周学习计划",
-    description: "按年级、科目和考试日期安排复习",
-  },
-  {
-    key: "solve",
-    label: "讲解一道数学题",
-    description: "分步骤解释思路、公式和易错点",
-  },
-  {
-    key: "wrong",
-    label: "分析我的错题",
-    description: "归纳薄弱知识点并给出练习建议",
-  },
-  {
-    key: "review",
-    label: "制定期中复习方案",
-    description: "梳理重点章节与每日任务",
-  },
-];
-
-export function LearningAgentPage({ openid }: { openid: string }) {
+export function LearningAgentPage() {
+  const { openid, user, avatarUrl } = useUser();
   const [conversations, setConversations] = useState<TAgentConversation[]>([
     initialConversation(),
   ]);
@@ -544,7 +430,7 @@ export function LearningAgentPage({ openid }: { openid: string }) {
   }));
 
   const ConversationPanel = (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex h-full flex-col gap-4 bg-[#f6f7fb]!">
       <GradientButton
         text="新建对话"
         className="h-[36px]! rounded-[8px]! text-[14px]! font-[600]"
@@ -609,107 +495,74 @@ export function LearningAgentPage({ openid }: { openid: string }) {
   }));
 
   return (
-    <div className="min-h-[calc(100dvh-64px)] bg-slate-50">
-      <div className="mx-auto flex h-[calc(100dvh-64px)] min-h-[640px] max-w-[1440px] overflow-hidden bg-white">
+    <div className="min-h-[calc(100dvh-64px)] bg-[#f6f7fb]!">
+      <div className="mx-auto flex h-[calc(100dvh-64px)] min-h-[640px] max-w-[1440px] overflow-hidden">
         <aside className="hidden w-[280px] shrink-0 border-r border-gray-200 bg-gray-50 p-2">
           {ConversationPanel}
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <header className="flex min-h-16 items-center gap-3 border-b border-gray-200 bg-white px-2 py-3 sm:px-6">
-            <Button
-              className="lg:hidden"
-              icon={<MoreOutline />}
-              aria-label="打开会话列表"
-              onClick={() => setDrawerOpen(true)}
-            />
-            <div className="min-w-0 flex-1">
-              <Typography.Title level={4} className="!mb-0 truncate">
-                AI 学习助手
-              </Typography.Title>
-              <Typography.Text className="text-xs text-gray-500">
-                学习辅导 · 学习计划 · 出题与答案核验
-              </Typography.Text>
-            </div>
-          </header>
+          <AgentHeader onOpenMenu={() => setDrawerOpen(true)} />
 
           {!openid ? (
             <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 sm:px-6">
-              <Alert
-                showIcon
-                type="warning"
-                message="缺少 openid"
-                description="请从携带 ?openid=xxx 或 ?userId=xxx 的入口打开。生产环境应由可信网关注入用户身份。"
-              />
+              <Alert showIcon type="warning" message="请在先在客户端完成登录" />
             </div>
           ) : null}
 
-          <div className="flex min-h-0 flex-1 flex-col">
-            {bubbleItems.length === 0 ? (
-              <div className="flex flex-1 items-start justify-center overflow-y-auto px-4 py-8">
-                <div className="w-full max-w-2xl">
-                  <Welcome
-                    variant="borderless"
-                    classNames={{}}
-                    icon={
-                      <div className="flex h-14 w-14 items-center justify-center rounded-[50%] bg-blue-50 text-[14px]! text-blue-600!">
-                        <Image
-                          src="/logo.svg"
-                          alt="AI 学习助手"
-                          width={32}
-                          height={32}
-                        />
-                      </div>
-                    }
-                    title={<div className="text-[16px]">今天想学习什么？</div>}
-                    description={
-                      <span className="lead-1 text-[12px]">
-                        我可以讲解题目、整理错题、制定学习计划，也可以帮助生成练习和核验答案。
-                      </span>
-                    }
-                  />
-                  <Prompts
-                    className="mt-6"
-                    wrap
-                    items={suggestions}
-                    classNames={{
-                      list: "gap-[0.2]",
-                      item: "!gap-[0.5] !px-2 !py-2",
-                      itemContent: "[&_h6]:!text-[12px] [&_p]:!text-[10px]",
-                    }}
-                    onItemClick={({ data }) => {
-                      void send(String(data.label ?? ""));
-                    }}
-                  />
-                </div>
+          <div className="flex min-h-0 flex-1 flex-col bg-[#f6f7fb]!">
+            <div
+              className={cn(
+                "flex w-full flex-col transition-all duration-200 ease-out",
+                bubbleItems.length === 0
+                  ? "flex-1 items-center justify-center px-4 py-6"
+                  : "shrink-0 justify-center px-3 pt-3 sm:px-6",
+              )}
+            >
+              <div
+                className={cn(
+                  "w-full transition-[max-width] duration-200 ease-out",
+                  bubbleItems.length === 0 ? "max-w-2xl" : "max-w-none",
+                )}
+              >
+                <AgentHero />
               </div>
-            ) : (
+            </div>
+
+            {bubbleItems.length > 0 ? (
               <Bubble.List
                 autoScroll
-                className="min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6"
+                className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3 sm:px-6"
                 items={bubbleItems}
                 roles={{
                   user: {
                     placement: "end",
                     variant: "filled",
                     shape: "corner",
-                    avatar: { icon: <UserOutline /> },
-                    classNames: { content: "!p-3 !text-[12px]" },
+                    avatar: (
+                      <UserBubbleAvatar
+                        src={avatarUrl}
+                        alt={user?.user_name || "用户头像"}
+                      />
+                    ),
+                    classNames: {
+                      content:
+                        "!max-w-[74%] !rounded-[14px] !rounded-tr-[4px] !bg-blue-600 !p-2.5 !text-[13px] !text-white !shadow-none flex items-center",
+                    },
                   },
                   assistant: {
                     placement: "start",
                     variant: "borderless",
-                    avatar: {
-                      src: "/logo.svg",
-                      alt: "AI 学习助手",
+                    avatar: <UserBubbleAvatar src="/logo.svg" alt="system" />,
+                    classNames: {
+                      content: "!w-full !max-w-full !p-0 font-[13px]",
                     },
-                    classNames: { content: "!w-full !max-w-full !p-0" },
                   },
                 }}
               />
-            )}
+            ) : null}
 
-            <div className="border-t border-gray-200 bg-white px-3 py-3 sm:px-6">
+            <div className="border-t border-gray-200 bg-white px-2.5 py-2">
               {pendingImage ? (
                 <div className="mb-3 flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50 p-2">
                   <Image
@@ -719,14 +572,6 @@ export function LearningAgentPage({ openid }: { openid: string }) {
                     height={64}
                     className="rounded-lg object-cover"
                   />
-                  <div className="min-w-0 flex-1">
-                    <Typography.Text className="block font-medium text-gray-700">
-                      图片已就绪
-                    </Typography.Text>
-                    <Typography.Text className="text-xs text-gray-500">
-                      将以宽 800px 的 Base64 图片随本次消息发送
-                    </Typography.Text>
-                  </div>
                   <Button
                     type="text"
                     icon={<CloseOutline />}
@@ -743,23 +588,16 @@ export function LearningAgentPage({ openid }: { openid: string }) {
                 onSubmit={(message) => {
                   void send(message);
                 }}
-                onKeyPress={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !input.trim() &&
-                    pendingImage
-                  ) {
-                    event.preventDefault();
-                    void send("");
-                  }
-                }}
                 loading={isLoading}
                 onCancel={stopGeneration}
                 disabled={!openid || isProcessingImage}
                 submitType="enter"
                 autoSize={{ minRows: 1, maxRows: 5 }}
-                classNames={{ content: "!p-2" }}
+                className="!rounded-[18px] !border !border-[#e2e6ef] !bg-[#f6f7fb] !shadow-none focus-within:!border-[#93c5fd] focus-within:!bg-white [&_textarea]:!text-[13px] [&_textarea::placeholder]:!text-[13px] [&:after]:!border-0"
+                classNames={{
+                  content: "!min-h-9 !p-2",
+                  input: "!text-[13px]",
+                }}
                 prefix={
                   <Upload
                     accept="image/*"
@@ -786,7 +624,8 @@ export function LearningAgentPage({ openid }: { openid: string }) {
                     <Button
                       type="primary"
                       shape="circle"
-                      icon={<SendOutline />}
+                      icon={<span className="text-[15px]">➤</span>}
+                      className="!h-9 !w-9 !border-0 !bg-gradient-to-br !from-blue-600 !to-purple-600 !text-white !shadow-none"
                       disabled={
                         !openid ||
                         isProcessingImage ||
@@ -806,7 +645,7 @@ export function LearningAgentPage({ openid }: { openid: string }) {
                   isProcessingImage
                     ? "正在处理图片..."
                     : openid
-                      ? "输入学习问题，也可以只发送图片"
+                      ? "问我任何学习问题…"
                       : "缺少用户身份，暂时无法发送"
                 }
                 footer={
@@ -827,7 +666,7 @@ export function LearningAgentPage({ openid }: { openid: string }) {
         title={
           <div className="flex items-center gap-2">
             <Image src="/logo.svg" width={24} height={24} alt="" />
-            鲸鱼智能学习助手
+            鲸鱼AI
           </div>
         }
         placement="left"

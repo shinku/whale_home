@@ -25,5 +25,17 @@ export function middleware(request: NextRequest) {
     return response;
   }
 
+  const isSubjectsPath =
+    request.nextUrl.pathname === "/subjects" ||
+    request.nextUrl.pathname.startsWith("/subjects/");
+  const pageOpenid =
+    request.nextUrl.searchParams.get("openid")?.trim() ||
+    request.nextUrl.searchParams.get("userId")?.trim();
+  if (isSubjectsPath && pageOpenid) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-page-openid", pageOpenid);
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
   return NextResponse.next();
 }
