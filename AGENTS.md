@@ -36,3 +36,8 @@
 
 - `src/app/api/[...slug]/route.ts` 是所有 `/api/xxxx` 请求的通用代理，转发到 `getApiHost() + "api/" + slug.join("/")`。
 - 只有首段在 `src/app/api/[...slug]/lisence.ts` 的 `lisencedPaths` 白名单内的路径才会被转发，其余一律返回 `403 { error: "Unauthorized path" }`。新增可代理的路径前缀时，改这个白名单并补测试。
+
+## 编码完成后的变更汇报
+
+- 每次完成代码修改后，必须在最终回复中明确列出本次新增、修改或删除的文件。
+- 文件列表应包含相对路径，并简要说明每个文件的变更内容。

@@ -107,8 +107,8 @@ export const AgentMarkdown = ({
     <div
     className={
       compact
-        ? "text-[12px] leading-5 break-words text-gray-600 [&_a]:text-blue-600 [&_p]:mb-2 [&_p:last-child]:mb-0"
-        : "text-[12px] leading-5 break-words text-gray-800 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:my-3 [&_blockquote]:border-l-[3px] [&_blockquote]:border-gray-300 [&_blockquote]:px-3 [&_blockquote]:py-1 [&_blockquote]:text-gray-500 [&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.9em] [&_h1]:mt-5 [&_h1]:mb-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-gray-950 [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-gray-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-gray-200 [&_th]:bg-gray-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6"
+        ? "text-[14px] leading-[22px] break-words text-gray-600 [&_a]:text-blue-600 [&_p]:mb-2 [&_p:last-child]:mb-0"
+        : "text-[14px] leading-[22px] break-words text-gray-800 [&_a]:text-blue-600 [&_a]:underline [&_blockquote]:my-3 [&_blockquote]:border-l-[3px] [&_blockquote]:border-gray-300 [&_blockquote]:px-3 [&_blockquote]:py-1 [&_blockquote]:text-gray-500 [&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px] [&_h1]:mt-5 [&_h1]:mb-3 [&_h1]:text-[20px] [&_h1]:leading-[30px] [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-3 [&_h2]:text-[16px] [&_h2]:leading-[26px] [&_h2]:font-bold [&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-[14px] [&_h3]:leading-[22px] [&_h3]:font-semibold [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-gray-950 [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-[12px] [&_table]:leading-[18px] [&_td]:border [&_td]:border-gray-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-gray-200 [&_th]:bg-gray-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6"
     }
   >
     <ReactMarkdown
@@ -129,7 +129,7 @@ export const AgentMarkdown = ({
                 aria-label={`英式女声朗读 ${pronounceText}`}
                 aria-pressed={playing}
                 className={cn(
-                  "relative mx-0.5 inline-flex max-w-full items-start gap-1 overflow-hidden rounded-md border px-1.5 py-0.5 text-left align-baseline text-[12px] leading-5 font-medium transition",
+                  "relative mx-0.5 inline-flex max-w-full items-start gap-1 overflow-hidden rounded-md border px-1.5 py-0.5 text-left align-baseline text-[12px] leading-[22px] font-medium transition",
                   playing
                     ? "border-transparent text-white"
                     : "border-blue-200 bg-blue-50 text-blue-600 hover:border-blue-300 hover:bg-blue-100",

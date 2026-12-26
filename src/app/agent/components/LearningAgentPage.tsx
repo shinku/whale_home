@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import {
   AddOutline,
@@ -29,14 +34,27 @@ import {
   MAX_AGENT_MESSAGE_LENGTH,
   streamAgentChat,
 } from "../sse";
+import { loadAgentHistory, saveAgentHistory } from "../historyStorage";
 import { imageFileToBase64 } from "../imageBase64";
+import {
+  getSpeechRecognitionConstructor,
+  getSpeechRecognitionTranscript,
+  isSpeechRecognitionSupported,
+  type TSpeechRecognition,
+} from "../speechRecognition";
 import type { TAgentConversation, TAgentEvent, TAgentMessage } from "../types";
 import { AgentHeader } from "./AgentHeader";
 import { AssistantMessage } from "./AssistantMessage";
 import { findRecentQuestion } from "./agentExportHtml";
 
-const STORAGE_KEY = "whale-learning-agent-conversations-v1";
 const INITIAL_CONVERSATION_ID = "conversation-initial";
+const SPEECH_LONG_PRESS_DELAY_MS = 400;
+const VOICE_WAVE_PATH_A =
+  "M2 18 C10 6 18 30 26 18 C34 6 42 30 50 18 C58 6 66 30 74 18 C82 6 90 30 98 18 C106 6 114 30 122 18 C130 6 138 30 146 18 C150 12 154 24 158 18";
+const VOICE_WAVE_PATH_B =
+  "M2 18 C10 28 18 8 26 18 C34 28 42 8 50 18 C58 28 66 8 74 18 C82 28 90 8 98 18 C106 28 114 8 122 18 C130 28 138 8 146 18 C150 24 154 12 158 18";
+const VOICE_WAVE_PATH_C =
+  "M2 18 C10 10 18 26 26 18 C34 10 42 26 50 18 C58 10 66 26 74 18 C82 10 90 26 98 18 C106 10 114 26 122 18 C130 10 138 26 146 18 C150 14 154 22 158 18";
 
 // TODO(style): 当前使用 Ant Design / Ant Design X 默认视觉，后续按品牌规范统一细化。
 const makeId = (prefix: string) => {
@@ -122,6 +140,41 @@ const UserBubbleAvatar = ({ src, alt }: { src: string; alt: string }) => {
   );
 };
 
+const VoiceRecognitionWave = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 160 36"
+    className="h-9 w-32 shrink-0 overflow-visible"
+  >
+    <defs>
+      <linearGradient
+        id="agent-voice-wave-gradient"
+        x1="0%"
+        y1="0%"
+        x2="100%"
+        y2="0%"
+      >
+        <stop offset="0%" stopColor="#2563eb" />
+        <stop offset="100%" stopColor="#9333ea" />
+      </linearGradient>
+    </defs>
+    <path
+      d={VOICE_WAVE_PATH_A}
+      fill="none"
+      stroke="url(#agent-voice-wave-gradient)"
+      strokeLinecap="round"
+      strokeWidth="3"
+    >
+      <animate
+        attributeName="d"
+        dur="1.1s"
+        repeatCount="indefinite"
+        values={`${VOICE_WAVE_PATH_A};${VOICE_WAVE_PATH_B};${VOICE_WAVE_PATH_C};${VOICE_WAVE_PATH_A}`}
+      />
+    </path>
+  </svg>
+);
+
 export function LearningAgentPage() {
   const { openid, user, avatarUrl } = useUser();
   const [conversations, setConversations] = useState<TAgentConversation[]>([
@@ -136,61 +189,75 @@ export function LearningAgentPage() {
   const [pendingImage, setPendingImage] = useState("");
   const [isHydrated, setIsHydrated] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [isRecognizingSpeech, setIsRecognizingSpeech] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const speechRecognitionRef = useRef<TSpeechRecognition | null>(null);
+  const speechLongPressTimerRef = useRef<ReturnType<
+    typeof globalThis.setTimeout
+  > | null>(null);
+  const speechBaseInputRef = useRef("");
+  const speechLongPressTriggeredRef = useRef(false);
 
   const activeConversation =
     conversations.find(
       (conversation) => conversation.id === activeConversationId,
     ) ?? conversations[0];
+  const remainingMessageLength = MAX_AGENT_MESSAGE_LENGTH - input.length;
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const stored = JSON.parse(raw) as {
-          conversations?: TAgentConversation[];
-          activeConversationId?: string;
-        };
-        if (stored.conversations?.length) {
-          const restored = stored.conversations.map((conversation) => ({
-            ...conversation,
-            messages: conversation.messages.map((message) =>
-              message.status === "streaming"
-                ? { ...message, status: "stopped" as const }
-                : message,
-            ),
-          }));
-          setConversations(restored);
-          const activeExists = restored.some(
-            (conversation) => conversation.id === stored.activeConversationId,
-          );
-          setActiveConversationId(
-            activeExists ? String(stored.activeConversationId) : restored[0].id,
-          );
+    setSpeechSupported(isSpeechRecognitionSupported());
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydrate = async () => {
+      try {
+        const stored = await loadAgentHistory();
+        if (!cancelled && stored) {
+          setConversations(stored.conversations);
+          setActiveConversationId(stored.activeConversationId);
         }
+      } catch {
+        // IndexedDB 不可用或历史数据损坏时，直接从新会话开始。
+      } finally {
+        if (!cancelled) setIsHydrated(true);
       }
-    } catch {
-      // 本地历史损坏时直接从新会话开始，不阻塞聊天。
-    } finally {
-      setIsHydrated(true);
-    }
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
     if (!isHydrated) return;
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ conversations, activeConversationId }),
-      );
-    } catch {
-      // 存储空间不足或浏览器禁用 localStorage 时，不影响当前会话继续使用。
-    }
+
+    const timeoutId = globalThis.setTimeout(() => {
+      void saveAgentHistory({
+        conversations,
+        activeConversationId,
+      }).catch(() => {
+        // IndexedDB 不可用时不影响当前会话继续使用。
+      });
+    }, 150);
+
+    return () => globalThis.clearTimeout(timeoutId);
   }, [activeConversationId, conversations, isHydrated]);
 
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      if (speechLongPressTimerRef.current) {
+        globalThis.clearTimeout(speechLongPressTimerRef.current);
+        speechLongPressTimerRef.current = null;
+      }
+      const recognition = speechRecognitionRef.current;
+      speechRecognitionRef.current = null;
+      recognition?.abort();
+      speechLongPressTriggeredRef.current = false;
     },
     [],
   );
@@ -284,8 +351,124 @@ export function LearningAgentPage() {
     return Upload.LIST_IGNORE;
   };
 
+  const clearSpeechLongPressTimer = () => {
+    if (!speechLongPressTimerRef.current) return;
+    globalThis.clearTimeout(speechLongPressTimerRef.current);
+    speechLongPressTimerRef.current = null;
+  };
+
+  const startSpeechRecognition = () => {
+    const SpeechRecognitionApi = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionApi || speechRecognitionRef.current) return;
+
+    const recognition = new SpeechRecognitionApi();
+    recognition.lang = "zh-CN";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    speechBaseInputRef.current = input;
+    speechRecognitionRef.current = recognition;
+    setIsRecognizingSpeech(true);
+
+    recognition.onresult = (event) => {
+      const transcript = getSpeechRecognitionTranscript(event.results);
+      if (!transcript) return;
+
+      const baseInput = speechBaseInputRef.current;
+      const separator = baseInput && !/\s$/.test(baseInput) ? " " : "";
+      setInput(`${baseInput}${separator}${transcript}`);
+    };
+    recognition.onerror = (event) => {
+      if (event.error === "aborted") return;
+
+      antdMessage.error(
+        event.error === "not-allowed"
+          ? "请允许使用麦克风后重试"
+          : event.error === "no-speech"
+            ? "未识别到语音，请重试"
+            : "语音识别失败，请重试",
+      );
+    };
+    recognition.onend = () => {
+      if (speechRecognitionRef.current !== recognition) return;
+      speechRecognitionRef.current = null;
+      setIsRecognizingSpeech(false);
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      speechRecognitionRef.current = null;
+      setIsRecognizingSpeech(false);
+      antdMessage.error("语音识别启动失败，请重试");
+    }
+  };
+
+  const handleSpeechPointerDown = (
+    event: ReactPointerEvent<HTMLElement>,
+  ) => {
+    const target = event.target;
+    if (
+      event.button !== 0 ||
+      !speechSupported ||
+      speechRecognitionRef.current ||
+      !openid ||
+      isLoading ||
+      isProcessingImage ||
+      (target instanceof Element && target.closest("button"))
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    speechLongPressTriggeredRef.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    clearSpeechLongPressTimer();
+    speechLongPressTimerRef.current = globalThis.setTimeout(() => {
+      speechLongPressTimerRef.current = null;
+      speechLongPressTriggeredRef.current = true;
+      startSpeechRecognition();
+    }, SPEECH_LONG_PRESS_DELAY_MS);
+  };
+
+  const finishSpeechPress = (
+    event: ReactPointerEvent<HTMLElement>,
+    abort: boolean,
+  ) => {
+    const longPressTriggered = speechLongPressTriggeredRef.current;
+    speechLongPressTriggeredRef.current = false;
+    clearSpeechLongPressTimer();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    const recognition = speechRecognitionRef.current;
+    if (!recognition) {
+      if (!abort && !longPressTriggered) {
+        event.currentTarget.querySelector("textarea")?.focus();
+      }
+      return;
+    }
+
+    try {
+      if (abort) {
+        recognition.abort();
+      } else {
+        recognition.stop();
+      }
+    } catch {
+      recognition.abort();
+      if (speechRecognitionRef.current === recognition) {
+        speechRecognitionRef.current = null;
+        setIsRecognizingSpeech(false);
+      }
+    }
+  };
+
   const send = async (rawMessage: string) => {
-    const message = rawMessage.trim().slice(0, MAX_AGENT_MESSAGE_LENGTH);
+    if (rawMessage.length > MAX_AGENT_MESSAGE_LENGTH) return;
+
+    const message = rawMessage.trim();
     const imageBase64 = pendingImage;
     if (
       (!message && !imageBase64) ||
@@ -547,7 +730,7 @@ export function LearningAgentPage() {
                     ),
                     classNames: {
                       content:
-                        "!max-w-[74%] !rounded-[14px] !rounded-tr-[4px] !bg-blue-600 !p-2.5 !text-[13px] !text-white !shadow-none flex items-center",
+                        "!max-w-[74%] !rounded-[14px] !rounded-tr-[4px] !bg-blue-600 !p-2.5 !text-[16px] !text-white !shadow-none flex items-center",
                     },
                   },
                   assistant: {
@@ -555,7 +738,8 @@ export function LearningAgentPage() {
                     variant: "borderless",
                     avatar: <UserBubbleAvatar src="/logo.svg" alt="system" />,
                     classNames: {
-                      content: "!w-full !max-w-full !p-0 font-[13px]",
+                      content:
+                        "!w-full !max-w-full !rounded-[12px] !p-0 font-[13px]",
                     },
                   },
                 }}
@@ -580,80 +764,115 @@ export function LearningAgentPage() {
                   />
                 </div>
               ) : null}
-              <Sender
-                value={input}
-                onChange={(value) =>
-                  setInput(value.slice(0, MAX_AGENT_MESSAGE_LENGTH))
-                }
-                onSubmit={(message) => {
-                  void send(message);
-                }}
-                loading={isLoading}
-                onCancel={stopGeneration}
-                disabled={!openid || isProcessingImage}
-                submitType="enter"
-                autoSize={{ minRows: 1, maxRows: 5 }}
-                className="!rounded-[18px] !border !border-[#e2e6ef] !bg-[#f6f7fb] !shadow-none focus-within:!border-[#93c5fd] focus-within:!bg-white [&_textarea]:!text-[13px] [&_textarea::placeholder]:!text-[13px] [&:after]:!border-0"
-                classNames={{
-                  content: "!min-h-9 !p-2",
-                  input: "!text-[13px]",
-                }}
-                prefix={
-                  <Upload
-                    accept="image/*"
-                    showUploadList={false}
-                    disabled={!openid || isLoading || isProcessingImage}
-                    beforeUpload={handleImageUpload}
-                  >
-                    <Tooltip title="上传图片">
+              <div
+                className="relative touch-none select-none [-webkit-touch-callout:none]"
+                onPointerDown={handleSpeechPointerDown}
+                onPointerUp={(event) => finishSpeechPress(event, false)}
+                onPointerCancel={(event) => finishSpeechPress(event, true)}
+                onContextMenu={(event) => event.preventDefault()}
+              >
+                <Sender
+                  value={input}
+                  onChange={setInput}
+                  onSubmit={(message) => {
+                    void send(message);
+                  }}
+                  loading={isLoading}
+                  onCancel={stopGeneration}
+                  disabled={!openid || isProcessingImage}
+                  submitType="enter"
+                  autoSize={{ minRows: 1, maxRows: 5 }}
+                  className="!rounded-[18px] !border !border-[#e2e6ef] !bg-[#f6f7fb] !shadow-none focus-within:!border-[#93c5fd] focus-within:!bg-white [&_textarea]:!text-[15px] [&_textarea::placeholder]:!text-[15px] [&:after]:!border-0"
+                  classNames={{
+                    content: "!min-h-9 !p-2",
+                    input: "!text-[15px]",
+                    footer:
+                      "!h-4 overflow-hidden !min-h-0 !pt-[3px] !pb-0 px-4 mt-[-12px] flex justify-end",
+                  }}
+                  prefix={
+                    <Upload
+                      accept="image/*"
+                      showUploadList={false}
+                      disabled={!openid || isLoading || isProcessingImage}
+                      beforeUpload={handleImageUpload}
+                    >
+                      <Tooltip title="上传图片">
+                        <Button
+                          type="text"
+                          // icon={<PictureOutlined />}
+                          icon={<PictureOutline />}
+                          loading={isProcessingImage}
+                          disabled={!openid || isLoading}
+                          aria-label="上传图片"
+                        />
+                      </Tooltip>
+                    </Upload>
+                  }
+                  actions={(_, { components }) =>
+                    isLoading ? (
+                      <components.LoadingButton />
+                    ) : (
                       <Button
-                        type="text"
-                        // icon={<PictureOutlined />}
-                        icon={<PictureOutline />}
-                        loading={isProcessingImage}
-                        disabled={!openid || isLoading}
-                        aria-label="上传图片"
+                        type="primary"
+                        shape="circle"
+                        icon={<span className="text-[15px]">➤</span>}
+                        className="!h-9 !w-9 !border-0 !bg-gradient-to-br !from-blue-600 !to-purple-600 !text-white !shadow-none"
+                        disabled={
+                          !openid ||
+                          isProcessingImage ||
+                          remainingMessageLength < 0 ||
+                          (!input.trim() && !pendingImage)
+                        }
+                        aria-label="发送消息"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onTouchStart={(event) => event.stopPropagation()}
+                        onClick={() => {
+                          void send(input);
+                        }}
                       />
-                    </Tooltip>
-                  </Upload>
-                }
-                actions={(_, { components }) =>
-                  isLoading ? (
-                    <components.LoadingButton />
-                  ) : (
-                    <Button
-                      type="primary"
-                      shape="circle"
-                      icon={<span className="text-[15px]">➤</span>}
-                      className="!h-9 !w-9 !border-0 !bg-gradient-to-br !from-blue-600 !to-purple-600 !text-white !shadow-none"
-                      disabled={
-                        !openid ||
-                        isProcessingImage ||
-                        (!input.trim() && !pendingImage)
-                      }
-                      aria-label="发送消息"
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onMouseDown={(event) => event.stopPropagation()}
-                      onTouchStart={(event) => event.stopPropagation()}
-                      onClick={() => {
-                        void send(input);
-                      }}
-                    />
-                  )
-                }
-                placeholder={
-                  isProcessingImage
-                    ? "正在处理图片..."
-                    : openid
-                      ? "问我任何学习问题…"
-                      : "缺少用户身份，暂时无法发送"
-                }
-                footer={
-                  <div className="px-1 pt-2 text-xs text-gray-400">
-                    {input.length}/{MAX_AGENT_MESSAGE_LENGTH}
+                    )
+                  }
+                  placeholder={
+                    isProcessingImage
+                      ? "正在处理图片..."
+                      : openid
+                        ? speechSupported
+                          ? "问我任何学习问题… · 长按识别语音"
+                          : "问我任何学习问题…"
+                        : "缺少用户身份，暂时无法发送"
+                  }
+                  footer={
+                    <>
+                      {remainingMessageLength < 10 && (
+                        <div
+                          className={cn(
+                            "px-0 text-[10px] font-medium",
+                            remainingMessageLength < 0
+                              ? "text-red-500"
+                              : "text-gray-400",
+                          )}
+                          aria-live="polite"
+                        >
+                          {remainingMessageLength}
+                        </div>
+                      )}
+                    </>
+                  }
+                />
+                {isRecognizingSpeech ? (
+                  <div
+                    role="status"
+                    aria-live="assertive"
+                    className="absolute inset-0 z-20 flex items-center justify-center gap-3 rounded-[18px] border border-[#93c5fd] bg-[#f6f7fb] px-4"
+                  >
+                    <VoiceRecognitionWave />
+                    <span className="text-[15px] font-medium text-gray-700">
+                      正在识别语音
+                    </span>
                   </div>
-                }
-              />
+                ) : null}
+              </div>
               <div className="mt-2 block text-center text-[10px] text-gray-400">
                 AI 回答可能存在错误，请结合教材和老师讲解核验。
               </div>

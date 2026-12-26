@@ -1,6 +1,6 @@
 import type { TAgentEvent } from "./types";
 
-export const MAX_AGENT_MESSAGE_LENGTH = 8000;
+export const MAX_AGENT_MESSAGE_LENGTH = 500;
 export const MAX_AGENT_HISTORY_LENGTH = 20;
 
 export type TAgentHistoryMessage = {

@@ -78,7 +78,7 @@ export const AssistantMessage = ({
   return (
     <Card
       size="small"
-      className="w-full shadow-none rounded-[12px]!"
+      className="w-[calc(100%)] overflow-hidden rounded-[12px]! shadow-none"
       classNames={{ body: "!p-3 bg-[white] rounded-[12px] overflow-hidden" }}
       actions={
         canUseActions
@@ -100,7 +100,7 @@ export const AssistantMessage = ({
           : undefined
       }
     >
-      <div ref={contentRef} className="rounded-2! overflow-hidden">
+      <div ref={contentRef} className="overflow-hidden rounded-[12px]!">
         {message.content ? (
           <AgentMarkdown content={message.content} />
         ) : message.status === "streaming" ? (
