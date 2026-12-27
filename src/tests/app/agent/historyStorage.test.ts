@@ -61,6 +61,19 @@ const databaseMock = {
           });
           return request;
         },
+        delete: (key: string) => {
+          const request = {
+            error: null as DOMException | null,
+            onsuccess: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+          };
+          queueMicrotask(() => {
+            records.delete(key);
+            request.onsuccess?.();
+            transaction.oncomplete?.();
+          });
+          return request;
+        },
       }),
     };
     return transaction;
@@ -132,11 +145,13 @@ const createConversation = (): TAgentConversation => ({
 describe("normalizeAgentHistoryState", () => {
   it("把中断的流式消息恢复为已停止状态", () => {
     const state = normalizeAgentHistoryState({
+      openid: "openid-1",
       conversations: [createConversation()],
       activeConversationId: "missing-conversation",
     });
 
     expect(state).toMatchObject({
+      openid: "openid-1",
       activeConversationId: "conversation-1",
       conversations: [
         {
@@ -150,6 +165,19 @@ describe("normalizeAgentHistoryState", () => {
   it("忽略无效的历史记录", () => {
     expect(normalizeAgentHistoryState({ conversations: [{}] })).toBeNull();
   });
+
+  it("记录与当前用户不一致时忽略历史记录", () => {
+    expect(
+      normalizeAgentHistoryState(
+        {
+          openid: "openid-2",
+          conversations: [createConversation()],
+          activeConversationId: "conversation-1",
+        },
+        "openid-1",
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("agent history storage", () => {
@@ -162,6 +190,7 @@ describe("agent history storage", () => {
 
   it("保存并读取 IndexedDB 中的聊天记录", async () => {
     const state: TAgentHistoryState = {
+      openid: "openid-1",
       conversations: [
         {
           ...createConversation(),
@@ -181,11 +210,14 @@ describe("agent history storage", () => {
     await saveAgentHistory(state);
 
     expect(records.size).toBe(1);
-    await expect(loadAgentHistory()).resolves.toEqual(state);
+    expect(records.has("conversations:openid-1")).toBe(true);
+    await expect(loadAgentHistory("openid-1")).resolves.toEqual(state);
+    await expect(loadAgentHistory("openid-2")).resolves.toBeNull();
   });
 
   it("优先使用 IndexedDB，并清理旧的 localStorage 数据", async () => {
     await saveAgentHistory({
+      openid: "openid-1",
       conversations: [createConversation()],
       activeConversationId: "conversation-1",
     });
@@ -203,7 +235,7 @@ describe("agent history storage", () => {
       }),
     );
 
-    const loaded = await loadAgentHistory();
+    const loaded = await loadAgentHistory("openid-1");
 
     expect(loaded?.activeConversationId).toBe("conversation-1");
     expect(localStorageMock.removeItem).toHaveBeenCalledWith(
@@ -226,13 +258,38 @@ describe("agent history storage", () => {
       }),
     );
 
-    const loaded = await loadAgentHistory();
+    const loaded = await loadAgentHistory("openid-1");
 
     expect(loaded).toMatchObject({
+      openid: "openid-1",
       activeConversationId: "legacy-conversation",
       conversations: [{ id: "legacy-conversation", title: "旧会话" }],
     });
-    expect(records.size).toBe(1);
+    expect(records.has("conversations:openid-1")).toBe(true);
     expect(legacyRecords.has(LEGACY_AGENT_HISTORY_KEY)).toBe(false);
+  });
+
+  it("把旧的无 openid IndexedDB 记录迁移给当前用户", async () => {
+    records.set("conversations", {
+      conversations: [
+        {
+          ...createConversation(),
+          id: "legacy-conversation",
+          title: "旧会话",
+        },
+      ],
+      activeConversationId: "legacy-conversation",
+    });
+
+    const loaded = await loadAgentHistory("openid-1");
+
+    expect(loaded).toMatchObject({
+      openid: "openid-1",
+      activeConversationId: "legacy-conversation",
+    });
+    expect(records.has("conversations")).toBe(false);
+    expect(records.get("conversations:openid-1")).toMatchObject({
+      openid: "openid-1",
+    });
   });
 });
