@@ -7,10 +7,12 @@ export const VerticalPaper = ({ items }: { items: TSubjectItem[] }) => (
     {items.map((item, index) => (
       <div
         key={itemKey(item, index, "a")}
-        className="break-inside-avoid rounded border border-gray-200 px-3 py-2"
+        className="h-[160px] break-inside-avoid rounded border border-gray-200 px-3 py-2"
       >
-        <div className="text-[11px] text-gray-400">第 {index + 1} 题</div>
-        <div className="mt-2 flex flex-col items-end pr-4 font-mono text-[17px] leading-7">
+        <div className="text-[14px] font-[600] font-semibold text-gray-400">
+          第 {index + 1} 题
+        </div>
+        <div className="mt-2 flex flex-col items-end px-2 font-mono text-[24px] leading-7">
           <span className="tabular-nums">{itemText(item, "a")}</span>
           <span className="tabular-nums">
             <span className="pr-3 text-gray-500">{itemText(item, "op")}</span>
